@@ -1,0 +1,24 @@
+# Vivado temporary files and directories
+*.log
+*.jou
+*.str
+.Xil/
+*.pb
+*.os
+
+# Synthesis and Implementation outputs
+*.runs/
+*.gen/
+*.srcs/utils_1/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.sim/
+
+# Bitstreams (usually too large for Git)
+*.bit
+*.bin
+*.mcs
+
+# Backup files
+*~
