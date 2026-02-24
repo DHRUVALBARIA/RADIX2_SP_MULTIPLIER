@@ -1,3 +1,38 @@
+-- ============================================================================
+--  File        : tb_msdf_mul_random_10k.vhd
+--  Project     : Radix-2 MSDF Online Multiplier (Serial-Parallel Const-Operand)
+--  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado XSim
+--
+--  Purpose
+--  . Random regression (10k cases) for new_msdf_core_seq_r2_dbg_clean.
+--  . Drives a canonical MSDF digit stream for X (digits in {−1,0,+1}) generated
+--    by remainder-doubling with thresholds ±0.5.
+--  . Programs constant operand Y as fixed-point w_fixed_t (QW_FRAC_BITS) and
+--    computes expected result using quantized y_q.
+--  . Reconstructs x_q from the *actual digits driven* and compares:
+--      actual_product_digits  vs  (x_q * y_q)
+--    within a conservative tolerance bound.
+--
+--  Theory Context (uploaded references)
+--  . Online arithmetic produces output digits MSDF-first after an online delay δ,
+--    and thereafter can produce one digit per accepted step in the recurrence.
+--  . Radix-2 multiplier digit selection uses a SELM function based on a truncated
+--    estimate v_hat containing integer bits and t fractional bits; classic SELM
+--    intervals for δ=3, t=2 are documented in the literature.
+--
+--  What this TB verifies
+--  . Numeric correctness for 16 collected output digits over 10,000 random cases,
+--    using the quantized Y and the reconstructed input stream x_q.
+--
+--  Known limitations (must be stated honestly)
+--  . No stall/backpressure coverage: ce='1' and in_valid='1' continuously during
+--    each case, so accepted-step contract under stalls is not verified.
+--  . No explicit online-delay timing assertions (e.g., no out_valid before δ,
+--    and mandatory out_valid per accepted step after init). A DUT with timing
+--    defects could potentially still pass by running extra cycles.
+--  . ERROR_TOL is conservative; expected uses y_q already, so TOL_YQ double-counts
+--    weight quantization.
+-- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

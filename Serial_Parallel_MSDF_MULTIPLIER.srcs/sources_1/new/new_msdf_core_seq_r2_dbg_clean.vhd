@@ -1,3 +1,47 @@
+-- ============================================================================
+--  File        : new_msdf_core_seq_r2_dbg_clean.vhd
+--  Project     : Radix-2 MSDF Online Multiplier (Serial-Parallel Const-Operand)
+--  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
+--
+--  Purpose
+--  . Top-level sequential MSDF online multiplier core for the serial-parallel
+--    setting:
+--      . x_digit_in  : serial MSDF signed-digit stream (activation)
+--      . y_vector_in : parallel constant fixed-point operand (weight)
+--  . Implements the standard online-multiplier recurrence in extended precision:
+--      v[j]      = 2*w[j] + E[j]
+--      p_{j+1}   = SELM( v̂[j] )          (selection on truncated estimate)
+--      w[j+1]    = v[j] − p_{j+1]
+--    where E[j] is generated from the current input digit and constant operand:
+--      E[j] = (x_digit_in * y_vector_in) * 2^(−DELTA)
+--
+--  Theoretical Reference (uploaded PDFs)
+--  . Ercegovac/Lang (Ch.9) shows the radix-2 online multiplication structure:
+--      v = 2w + E, p = SELM(v̂), w_next = v − p, with an online delay δ.
+--  . Low_Latency.pdf describes the serial-digit × parallel-constant term and
+--    provides SELM interval behavior for radix-2 selection based on truncated v̂.
+--
+--  Interface/Timing Contract
+--  . Step acceptance occurs only when (ce='1' and in_valid='1') on a rising edge.
+--  . State (w) updates only on accepted steps.
+--  . Online delay:
+--      . For the first DELTA_C accepted steps, init_mode='1' and output digits
+--        are suppressed (out_valid='0', p_digit_out forced to 0).
+--      . After init_mode deasserts, each accepted step produces exactly one
+--        output digit pulse (out_valid='1' for one cycle) with p_digit_out=p_raw.
+--  . This core provides pulse-valid output (not ready/valid hold semantics).
+--
+--  Numeric Representation
+--  . Internal recurrence is computed in EXT precision (w_ext_t/v_ext_t) to reduce
+--    repeated truncation loss. Selection uses v_hat extracted from EXT v.
+--  . Debug taps expose truncated base-precision views via ext_to_w_trunc0.
+--
+--  FPGA Implementation Notes
+--  . Combinational EXT add/sub/shift and digit-selection compares dominate area
+--    and timing; for lane arrays consider pipelining or time-multiplexing.
+--  . Name reuse with a series-series core can cause build ambiguity; for A/B
+--    comparisons use distinct entity/package names per architecture.
+-- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

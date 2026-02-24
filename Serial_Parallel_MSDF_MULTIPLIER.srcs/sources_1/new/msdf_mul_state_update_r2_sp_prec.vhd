@@ -1,3 +1,48 @@
+-- ============================================================================
+--  File        : msdf_mul_state_update_r2_sp_prec.vhd
+--  Project     : Radix-2 MSDF Online Multiplier (Extended-Precision Recurrence)
+--  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
+--
+--  Purpose
+--  . Implements the core online-multiplier recurrence step in extended precision:
+--      v[j]      = 2*w[j] + E[j]
+--      p_{j+1}   = SELM( v̂[j] )     (selection on truncated estimate)
+--      w[j+1]    = v[j] − p_{j+1]
+--  . Uses EXT fixed-point (w_ext_t/v_ext_t) to reduce repeated truncation loss
+--    compared to base precision recurrence.
+--
+--  Theoretical Reference (uploaded PDFs)
+--  . Ercegovac/Lang radix-2 online multiplication algorithm shows:
+--      v[j] = 2w[j] + H1*2^{-δ},  p_{j+1}=SELM( v̂[j] ),  w[j+1]=v[j]-p_{j+1}.
+--    (Figure 9.13, Digital Arithmetic Ch.9 slides.)
+--  . Low_Latency.pdf provides the SELM interval form for radix-2 multipliers and
+--    states selection is based on integer bits plus t fractional bits of v̂.
+--
+--  Interface/Contract
+--  Inputs:
+--    . W_in_ext  : current residual w[j] in EXT scale (2^EXT_FRAC_BITS)
+--    . E_in_ext  : recurrence excitation term E[j] in EXT scale
+--    . init_mode : when '1' => initialization behavior (force p=0, w_next=v)
+--  Outputs:
+--    . W_out_ext : updated residual w[j+1] in EXT scale
+--    . V_out_ext : debug visibility of v[j] in EXT scale
+--    . v_hat     : debug visibility of v̂[j] used by SELM (TOP_V_BITS)
+--    . p_digit   : selected digit p_{j+1} in {−1,0,+1} (forced 0 in init_mode)
+--
+--  Verification/Simulation Policy
+--  . Simulation-only asserts check:
+--    . overflow in v=2*w+E and w_next=v−p when truncating wide sums
+--    . meta/illegal init_mode after time 0
+--    . meta/illegal p_raw after time 0 (should not occur if selector is correct)
+--
+--  FPGA Implementation Notes (important for lane arrays / accelerators)
+--  . This architecture uses signal v_hat_s feeding a combinational digit-select
+--    entity and re-enters the same combinational process via p_raw. This settles
+--    in delta cycles in simulation; TBs must sample after delta-settle.
+--  . Legality/meta gating (is_valid_sd_digit) is synthesizable unless isolated;
+--    for multi-lane arrays it should be excluded from synthesis if upstream
+--    guarantees legal digits.
+-- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

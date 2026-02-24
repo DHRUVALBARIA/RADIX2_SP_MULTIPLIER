@@ -1,3 +1,32 @@
+-- ============================================================================
+--  File        : tb_msdf_mul_robust.vhd
+--  Project     : Radix-2 MSDF Online Multiplier (Serial-Parallel Const-Operand)
+--  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado XSim
+--
+--  Purpose
+--  . Directed sanity/regression test for the serial-parallel multiplier core
+--    new_msdf_core_seq_r2_dbg_clean (serial MSDF digit stream × parallel constant).
+--  . Drives a canonical MSDF digit stream for a real-valued X using remainder-
+--    doubling with thresholds ±0.5 (digits ∈ {−1,0,+1}).
+--  . Programs the constant operand Y as fixed-point w_fixed_t (QW_FRAC_BITS),
+--    and computes the expected product using the quantized Y (y_q).
+--  . Reconstructs the product from the DUT output digits using fractional weights
+--    (2^-1, 2^-2, ...) and checks |actual − expected| < ERROR_TOLERANCE.
+--
+--  Theory Context (uploaded references)
+--  . Online multiplication recurrence uses v = 2w + E, p = SELM(v̂), w_next = v − p.
+--    The output stream has an online delay δ (first δ accepted steps produce no
+--    output digits), then produces one digit per accepted step thereafter.
+--  . SELM intervals for radix-2 multipliers are commonly:
+--      +1 for 1/2 ≤ v̂ ≤ 7/4, 0 for −1/2 ≤ v̂ ≤ 1/4, −1 for −2 ≤ v̂ ≤ −3/4.
+--
+--  Current Limitations (important to record honestly)
+--  . No stall coverage: ce is held '1' and in_valid is held '1' during streaming.
+--    This TB does not verify timing/contract robustness under stalls.
+--  . Online-delay contract is not asserted explicitly (no out_valid before δ, etc.).
+--  . ERROR_TOLERANCE is intentionally loose; y quantization is already included
+--    in expected_res via y_q, so TOL_YQ is conservative.
+-- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

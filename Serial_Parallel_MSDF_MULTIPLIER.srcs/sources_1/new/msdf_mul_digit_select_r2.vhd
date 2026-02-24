@@ -1,3 +1,43 @@
+-- ============================================================================
+--  File        : msdf_mul_digit_select_r2.vhd
+--  Project     : Radix-2 MSDF Online Arithmetic (Multiplier Core)
+--  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
+--
+--  Purpose
+--  . Implements the radix-2 MSDF online multiplication digit-selection function
+--    (SELM-style) for digit set {−1,0,+1}.
+--  . Maps the truncated estimate v_hat (signed, scaled by 2^t) to the next output
+--    signed digit p_digit ∈ {−1,0,+1} using package-derived contiguous thresholds.
+--
+--  Theory/Model Alignment (reference PDFs provided by user)
+--  . Online arithmetic selects the next result digit using a selection function
+--    applied to an estimate ˆv[j] formed by truncating v[j] to t fractional bits.
+--  . The Low_Latency reference discusses selection based on truncated v[j] and
+--    notes selection-function bit requirements (e.g., t fractional bits plus
+--    integer bits). This module assumes v_hat already matches that estimate.
+--
+--  Functional Contract
+--  Inputs:
+--    . v_hat : signed estimate of v[j], truncated to TOP_V_BITS = W_INT_BITS + t.
+--  Outputs:
+--    . p_digit : next product digit in {−1,0,+1}.
+--  . Purely combinational: p_digit is a combinational function of v_hat.
+--
+--  Verification/Safety Features (simulation-only)
+--  . Meta/unknown detection on v_hat:
+--    . Warn at time 0 (delta-settle) without aborting simulation.
+--    . Fail if meta persists after time 0 (indicates upstream bug).
+--  . Threshold sanity assertions ensure:
+--    . ordering within NEG/ZERO/POS ranges
+--    . clipping to representable v_hat range
+--    . contiguity (no gaps) across the full representable range
+--
+--  FPGA Implementation Note
+--  . The meta-clean gating (is_01_only) is conceptually simulation-only; in real
+--    hardware v_hat cannot contain U/X/Z. If this module is replicated many times
+--    (lane arrays), consider excluding meta-clean logic from synthesis to avoid
+--    unnecessary LUT replication.
+-- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

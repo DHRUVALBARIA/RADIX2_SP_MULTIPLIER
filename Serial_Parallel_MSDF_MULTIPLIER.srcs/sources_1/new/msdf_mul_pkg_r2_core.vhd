@@ -1,3 +1,52 @@
+-- ============================================================================
+--  File        : msdf_mul_pkg_r2_core.vhd
+--  Project     : Radix-2 MSDF Online Arithmetic (Serial/Parallel Variants)
+--  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
+--
+--  Purpose
+--  . Defines the numeric formats, digit encoding, and helper functions used by
+--    the radix-2 MSDF (Most-Significant-Digit-First) online arithmetic RTL.
+--  . Provides:
+--    . Signed-digit type sd_digit_t for radix-2 MSDF digits in {−1,0,+1}
+--    . Fixed-point residual types for online multiplication (w/v)
+--    . v-hat estimate slicing for SELM digit selection
+--    . Derived SELM threshold constants (no magic numbers)
+--    . Optional accumulator width for MAC/dot-product integration
+--    . Optional internal extended-precision fixed-point format (w_ext_t/v_ext_t)
+--      intended to reduce repeated truncation loss in residual/E computations.
+--
+--  Theoretical Reference (uploaded PDFs used in this work)
+--  . Online delay δ is a small constant independent of precision; timing diagrams
+--    and examples appear in Ercegovac & Lang (Chapter 9).
+--  . Radix-2 online adder commonly uses δ = 2 (Ercegovac/Lang Ch.9 and lecture).
+--  . Radix-2 non-pipelined online multiplier commonly uses δ = 3 with t = 2
+--    (Low_Latency.pdf Figure 2).
+--  . Radix-2 serial-parallel online multiplier (one operand constant/parallel)
+--    is described with δ = 2 and t = 2 (Low_Latency.pdf discussion + Figure 3).
+--    If this repo implements that architecture, ONLINE_DELAY_MUL must be aligned.
+--
+--  Interface/Contract Notes (system-level)
+--  . Digit set: {-1, 0, +1}; illegal encoding "10"(=-2) must never appear in RTL.
+--  . Meta/unknown (U/X/Z) cannot exist in hardware but can appear at time 0 in sim.
+--    This package includes meta-safe checks; however, masking illegal digits can
+--    hide real design bugs if used beyond reset/settle.
+--
+--  Implementation Notes (FPGA/Vivado)
+--  . This package includes an unconstrained signed helper:
+--      div_pow2_trunc0_any(s : signed; sh : natural) return signed;
+--    This is VHDL-2008 style. Ensure the Vivado project is configured for VHDL-2008.
+--  . Fixed-point scaling convention:
+--    . w_fixed_t / v_fixed_t represent values scaled by 2^W_FRAC_BITS.
+--    . w_ext_t / v_ext_t represent values scaled by 2^EXT_FRAC_BITS.
+--    Conversions w_to_ext/ext_to_w_trunc0 preserve the real value.
+--
+--  Risk/Review Flags (must be tracked in verification)
+--  . ONLINE_DELAY_MUL currently set to 3. If this repo is truly “serial-parallel”
+--    per the referenced literature, δ should be 2 and all core timing/contract TBs
+--    must be rerun after changing it.
+--  . sd_to_integer currently warns and returns 0 for meta/illegal values at any
+--    time; this can mask bugs. Prefer strict failure after reset deassertion.
+-- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

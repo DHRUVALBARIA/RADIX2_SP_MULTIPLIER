@@ -1,28 +1,41 @@
 -- ============================================================================
--- tb_msdf_mul_sp_out16_20k_stall200.vhd  (Vivado / XSim safe)
+--  File        : tb_msdf_mul_sp_out16_20k_stall200.vhd
+--  Project     : Radix-2 MSDF Serial-Parallel Online Multiplier (Const-Operand)
+--  Tool/Target : Vivado XSim / Xilinx Zynq-7020 (PYNQ-Z2)
 --
--- ONE testbench for serial-parallel MSDF online multiplier core:
---   - OUT_DIGITS fixed = 16
---   - Random regression = 20000 cases
---   - Stall torture:
---       * random CE stalls
---       * random in_valid bubbles
---       * long stalls of 200 cycles
---   - Directed ugly cases included
+--  DUT
+--  . new_msdf_core_seq_r2_dbg_clean
+--      . Accepted step when: (ce='1' AND in_valid='1')
+--      . Serial MSDF input digit x_digit_in ∈ {−1,0,+1}
+--      . Parallel constant operand y_vector_in in Q(W_FRAC_BITS)
+--      . Online delay configured by ONLINE_DELAY_MUL (current project uses δ=3)
 --
--- What PASS means (block-level):
---   - Core remains functionally correct under realistic accelerator hazards
---     (stall/bubble patterns) when "accepted step" is (ce=1 AND in_valid=1).
---   - Output digits are always legal when out_valid=1.
---   - Error is bounded by tolerance derived from:
---       * output truncation (~4*2^-OUT_DIGITS)
---       * fixed-point LSB (~2^-W_FRAC_BITS)
+--  Purpose
+--  . Stress regression for the multiplier core under realistic accelerator hazards:
+--    . Random clock-enable stalls (ce=0)
+--    . Random input bubbles (in_valid=0)
+--    . Long stalls of 200 cycles
+--  . Validates numerical correctness for OUT_DIGITS=16 output digits across:
+--    . Directed corner/ugly cases
+--    . 20,000 randomized cases
 --
--- DUT expected entity:
---   new_msdf_core_seq_r2_dbg_clean
---     (clk, rst_n, ce, x_digit_in, y_vector_in, in_valid, p_digit_out, out_valid, ...)
+--  Theory Context
+--  . Online arithmetic has an online delay δ: output digits are suppressed for the
+--    first δ accepted cycles, then produced digit-by-digit in subsequent cycles.
+--  . Radix-2 digit selection (SELM) is based on a truncated residual estimate v̂
+--    (integer bits + t fractional bits), with standard selection intervals.
+--
+--  PASS Criteria (what this TB enforces)
+--  . No deadlock: each case completes within CASE_CYCLE_TIMEOUT.
+--  . Output legality: whenever out_valid='1', p_digit_out is a legal signed digit.
+--  . Numeric bound: |actual − expected| ≤ TOL, where expected uses Q12 x and y.
+--  . Robustness under stalls/bubbles/long-stalls: 20k random cases must pass.
+--
+--  Known Limitations (must be stated honestly in the report)
+--  . This TB does not explicitly assert the strict online timing law
+--    (e.g., no out_valid in first δ accepted steps; out_pulses=accepted−δ).
+--    It collects output digits until OUT_DIGITS are observed.
 -- ============================================================================
-
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

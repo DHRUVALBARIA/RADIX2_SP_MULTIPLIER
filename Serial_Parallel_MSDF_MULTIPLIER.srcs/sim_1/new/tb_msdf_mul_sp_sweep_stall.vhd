@@ -1,15 +1,45 @@
 -- ============================================================================
--- tb_msdf_mul_sp_sweep_stall.vhd  (Vivado / VHDL-2008 safe)
+--  File        : tb_msdf_mul_sp_sweep_stall.vhd
+--  Project     : Radix-2 MSDF Serial-Parallel Online Multiplier (Const-Operand)
+--  Tool/Target : Vivado XSim / Xilinx Zynq-7020 (PYNQ-Z2)
 --
--- ONE testbench:
---   A) Stall torture (random ce stalls, random in_valid bubbles, long stalls)
---   B) Precision sweep (OUT_DIGITS = 8,16,24) with random regression per point
+--  DUT
+--  . new_msdf_core_seq_r2_dbg_clean
+--      . Accepted step: (ce='1' AND in_valid='1')
+--      . Serial MSDF digit input x_digit_in ∈ {−1,0,+1}
+--      . Parallel constant operand y_vector_in (QW_FRAC_BITS)
+--      . Online delay configured by ONLINE_DELAY_MUL (project uses δ=3)
 --
--- Notes:
---   - No Unicode in strings (Vivado-safe).
---   - Avoids real'image(...) concatenation (Vivado can choke on it).
---   - Avoids identifier "RANGE" (reserved word).
---   - Avoids reading OUT parameters inside procedures (Vivado enforces this).
+--  Purpose
+--  . Combined stress + precision sweep TB:
+--    A) Stall torture:
+--       . Random ce stalls, random in_valid bubbles
+--       . Probabilistic long stalls (LONG_STALL_LEN cycles)
+--       . Per-case watchdog timeout (CASE_CYCLE_TIMEOUT)
+--    B) Precision sweep:
+--       . OUT_DIGITS ∈ {8,16,24}
+--       . NUM_RANDOM_CASES randomized cases per OUT_DIGITS point
+--
+--  Scoreboard
+--  . Inputs x and y are generated as Q12 dyadic rationals (integer scaled by 2^W_FRAC_BITS).
+--  . Expected result: expected = x_real * y_real (both quantized).
+--  . Actual result: reconstructed from the first OUT_DIGITS output digits using weights 2^-k.
+--  . Numeric pass condition: |actual − expected| ≤ tol(outd),
+--      tol(outd) = 4*2^(-outd) + 2^(-W_FRAC_BITS)  (conservative)
+--
+--  PASS Criteria (enforced by this TB)
+--  . No deadlock: each case completes within CASE_CYCLE_TIMEOUT.
+--  . Output legality: whenever out_valid='1', p_digit_out is a legal signed digit.
+--  . Numeric bound: all directed and random cases satisfy |actual−expected| ≤ tol(outd).
+--
+--  Known Limitations (must be stated honestly)
+--  . Does not explicitly assert the strict online-delay timing contract:
+--      . no out_valid during first δ accepted steps
+--      . out_valid on every accepted step after init
+--      . out_pulses = accepted_steps − δ
+--    It collects digits until OUT_DIGITS are observed.
+--  . PRNG uses integer arithmetic that may overflow on some VHDL toolchains; using
+--    xorshift on unsigned(31:0) is safer and more portable.
 -- ============================================================================
 
 library ieee;
