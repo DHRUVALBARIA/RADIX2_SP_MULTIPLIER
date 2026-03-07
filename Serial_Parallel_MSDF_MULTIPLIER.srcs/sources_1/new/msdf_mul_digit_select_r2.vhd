@@ -1,42 +1,59 @@
 -- ============================================================================
 --  File        : msdf_mul_digit_select_r2.vhd
---  Project     : Radix-2 MSDF Online Arithmetic (Multiplier Core)
+--  Project     : Radix-2 MSDF Online Arithmetic - Serial-Parallel Multiplier
 --  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
 --
 --  Purpose
---  . Implements the radix-2 MSDF online multiplication digit-selection function
---    (SELM-style) for digit set {−1,0,+1}.
---  . Maps the truncated estimate v_hat (signed, scaled by 2^t) to the next output
---    signed digit p_digit ∈ {−1,0,+1} using package-derived contiguous thresholds.
+--  . Implements the radix-2 MSDF digit-selection function (SELM-style) for the
+--    serial-parallel online multiplier.
+--  . Maps the truncated residual estimate v_hat to the next output digit
+--    p_digit ∈ {-1,0,+1}.
 --
---  Theory/Model Alignment (reference PDFs provided by user)
---  . Online arithmetic selects the next result digit using a selection function
---    applied to an estimate ˆv[j] formed by truncating v[j] to t fractional bits.
---  . The Low_Latency reference discusses selection based on truncated v[j] and
---    notes selection-function bit requirements (e.g., t fractional bits plus
---    integer bits). This module assumes v_hat already matches that estimate.
+--  Theory / Architectural Alignment
+--  . In the radix-2 serial-parallel online multiplier, the next output digit is
+--    selected from a truncated estimate of the recurrence residual.
+--  . The selection function uses t = 2 fractional bits and the same radix-2
+--    SELM decision regions as the serial-serial multiplier.
+--  . With the package configuration used in this project, the representable
+--    v_hat format provides 2 integer bits and 2 fractional bits, which matches
+--    the intended selector model for the serial-parallel multiplier flow.
 --
 --  Functional Contract
 --  Inputs:
---    . v_hat : signed estimate of v[j], truncated to TOP_V_BITS = W_INT_BITS + t.
+--    . v_hat   : signed truncated residual estimate
 --  Outputs:
---    . p_digit : next product digit in {−1,0,+1}.
---  . Purely combinational: p_digit is a combinational function of v_hat.
+--    . p_digit : next signed-digit product output in {-1,0,+1}
+--  . Purely combinational implementation.
 --
---  Verification/Safety Features (simulation-only)
---  . Meta/unknown detection on v_hat:
---    . Warn at time 0 (delta-settle) without aborting simulation.
---    . Fail if meta persists after time 0 (indicates upstream bug).
---  . Threshold sanity assertions ensure:
---    . ordering within NEG/ZERO/POS ranges
---    . clipping to representable v_hat range
---    . contiguity (no gaps) across the full representable range
+--  Selection Policy
+--  . Thresholds are derived in the shared package, not hard-coded locally.
+--  . The three output regions are:
+--      - positive region  -> +1
+--      - central overlap  ->  0
+--      - negative region  -> -1
+--  . Simulation-only assertions verify:
+--      - threshold ordering
+--      - clipping to representable v_hat range
+--      - full contiguity of NEG/ZERO/POS regions
+--
+--  Simulation / Verification Policy
+--  . Meta/unknown values on v_hat are tolerated only during time-0 settle.
+--  . If meta values persist after time 0, simulation fails immediately because
+--    this indicates a real upstream bug in residual or estimate generation.
+--  . During meta startup, the output defaults deterministically to SD_ZERO to
+--    avoid uncontrolled X propagation.
 --
 --  FPGA Implementation Note
---  . The meta-clean gating (is_01_only) is conceptually simulation-only; in real
---    hardware v_hat cannot contain U/X/Z. If this module is replicated many times
---    (lane arrays), consider excluding meta-clean logic from synthesis to avoid
---    unnecessary LUT replication.
+--  . Meta detection and threshold assertions are excluded from synthesis.
+--    Therefore, the synthesized hardware consists only of signed comparisons
+--    and output selection logic, with no unnecessary LUT overhead for meta
+--    filtering.
+--
+--  Integration Note
+--  . Correctness of this module depends on v_hat being formed consistently with
+--    the multiplier recurrence and scaling model. If the multiplier core uses
+--    extended-precision residuals, v_hat should be extracted from that same
+--    domain to preserve selector correctness.
 -- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
@@ -46,7 +63,7 @@ use work.msdf_mul_pkg_r2_core.all;
 
 entity msdf_mul_digit_select_r2 is
   port (
-    v_hat   : in  v_hat_t;     -- signed estimate (scaled by 2^t)
+    v_hat   : in  v_hat_t;      -- signed estimate (scaled by 2^t)
     p_digit : out sd_digit_t    -- {-1,0,+1}
   );
 end entity;
@@ -59,37 +76,37 @@ begin
     variable clean  : boolean;
   begin
     vh_slv := std_logic_vector(v_hat);
+    vh_s   := v_hat;
+    clean  := true;
 
-    -- Default deterministic output (also covers meta cases safely)
+    -- Default deterministic output
     p_digit <= SD_ZERO;
-
-    clean := is_01_only(vh_slv);
 
     -- =========================
     -- Simulation-only checking
     -- =========================
     -- synthesis translate_off
+    clean := is_01_only(vh_slv);
+
     if not clean then
-      -- Time-0 / first-delta comb settle is allowed; do NOT kill sim.
-      if now = 0 ps then
-        assert false
-          report "msdf_mul_digit_select_r2: v_hat contains meta at time 0 (delta-settle). Ignoring at t=0."
-          severity warning;
-      else
+      -- Ignore time-0 / first-delta settle silently.
+      -- Fail only if meta persists into active simulation.
+      if now > 0 ps then
         assert false
           report "msdf_mul_digit_select_r2: v_hat contains meta (U/X/Z) after t=0 -> REAL upstream bug."
           severity failure;
       end if;
     end if;
 
-    -- SELM thresholds sanity (only meaningful once package constants are set)
+    -- SELM thresholds sanity
     assert (SELM_NEG_MIN_S <= SELM_NEG_MAX_S) and
            (SELM_ZERO_MIN_S <= SELM_ZERO_MAX_S) and
            (SELM_POS_MIN_S <= SELM_POS_MAX_S)
       report "msdf_mul_digit_select_r2: bad SELM thresholds (ordering)."
       severity failure;
 
-    assert (SELM_NEG_MIN_S = V_HAT_MIN_S) and (SELM_POS_MAX_S = V_HAT_MAX_S)
+    assert (SELM_NEG_MIN_S = V_HAT_MIN_S) and
+           (SELM_POS_MAX_S = V_HAT_MAX_S)
       report "msdf_mul_digit_select_r2: thresholds not clipped to representable v_hat range."
       severity failure;
 
@@ -101,32 +118,31 @@ begin
 
     -- =========================
     -- Functional selection
+    -- Synthesized hardware is only the comparator network.
     -- =========================
-    -- Only interpret numerically if clean. Otherwise p_digit stays SD_ZERO.
-    if clean then
-      vh_s := signed(v_hat);
+    if (vh_s >= to_signed(SELM_POS_MIN_S, TOP_V_BITS)) and
+       (vh_s <= to_signed(SELM_POS_MAX_S, TOP_V_BITS)) then
+      p_digit <= SD_POS1;
 
-      if (vh_s >= to_signed(SELM_POS_MIN_S, TOP_V_BITS)) and
-         (vh_s <= to_signed(SELM_POS_MAX_S, TOP_V_BITS)) then
-        p_digit <= SD_POS1;
+    elsif (vh_s >= to_signed(SELM_ZERO_MIN_S, TOP_V_BITS)) and
+          (vh_s <= to_signed(SELM_ZERO_MAX_S, TOP_V_BITS)) then
+      p_digit <= SD_ZERO;
 
-      elsif (vh_s >= to_signed(SELM_ZERO_MIN_S, TOP_V_BITS)) and
-            (vh_s <= to_signed(SELM_ZERO_MAX_S, TOP_V_BITS)) then
-        p_digit <= SD_ZERO;
+    elsif (vh_s >= to_signed(SELM_NEG_MIN_S, TOP_V_BITS)) and
+          (vh_s <= to_signed(SELM_NEG_MAX_S, TOP_V_BITS)) then
+      p_digit <= SD_NEG1;
 
-      elsif (vh_s >= to_signed(SELM_NEG_MIN_S, TOP_V_BITS)) and
-            (vh_s <= to_signed(SELM_NEG_MAX_S, TOP_V_BITS)) then
-        p_digit <= SD_NEG1;
-
-      else
-        -- Unreachable if ranges cover full representable range
-        -- synthesis translate_off
+    else
+      -- synthesis translate_off
+      -- This path should be unreachable for a clean, representable v_hat.
+      if clean then
         assert false
-          report "msdf_mul_digit_select_r2: v_hat fell outside SELM ranges (should be impossible)."
+          report "msdf_mul_digit_select_r2: v_hat fell outside SELM ranges (impossible)."
           severity failure;
-        -- synthesis translate_on
-        p_digit <= SD_ZERO;
       end if;
+      -- synthesis translate_on
+
+      p_digit <= SD_ZERO;
     end if;
 
   end process;

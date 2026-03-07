@@ -1,51 +1,68 @@
 -- ============================================================================
 --  File        : msdf_mul_pkg_r2_core.vhd
---  Project     : Radix-2 MSDF Online Arithmetic (Serial/Parallel Variants)
+--  Project     : Radix-2 MSDF Online Arithmetic - Serial-Parallel Multiplier
 --  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
 --
 --  Purpose
---  . Defines the numeric formats, digit encoding, and helper functions used by
---    the radix-2 MSDF (Most-Significant-Digit-First) online arithmetic RTL.
+--  . Defines the signed-digit encoding, fixed-point residual formats, selector
+--    estimate types, and helper functions used by the radix-2 MSDF online
+--    serial-parallel multiplier and related MAC/SOP integration blocks.
 --  . Provides:
---    . Signed-digit type sd_digit_t for radix-2 MSDF digits in {−1,0,+1}
---    . Fixed-point residual types for online multiplication (w/v)
---    . v-hat estimate slicing for SELM digit selection
---    . Derived SELM threshold constants (no magic numbers)
---    . Optional accumulator width for MAC/dot-product integration
---    . Optional internal extended-precision fixed-point format (w_ext_t/v_ext_t)
---      intended to reduce repeated truncation loss in residual/E computations.
+--      - sd_digit_t for radix-2 signed digits in {-1, 0, +1}
+--      - residual/state fixed-point types for w[j] and v[j]
+--      - v-hat estimate extraction for SELM digit selection
+--      - derived SELM threshold constants (no hard-coded magic values)
+--      - optional accumulator type for MAC / dot-product integration
+--      - optional extended-precision internal format for residual/E-term
+--        computation to reduce repeated truncation loss
 --
---  Theoretical Reference (uploaded PDFs used in this work)
---  . Online delay δ is a small constant independent of precision; timing diagrams
---    and examples appear in Ercegovac & Lang (Chapter 9).
---  . Radix-2 online adder commonly uses δ = 2 (Ercegovac/Lang Ch.9 and lecture).
---  . Radix-2 non-pipelined online multiplier commonly uses δ = 3 with t = 2
---    (Low_Latency.pdf Figure 2).
---  . Radix-2 serial-parallel online multiplier (one operand constant/parallel)
---    is described with δ = 2 and t = 2 (Low_Latency.pdf discussion + Figure 3).
---    If this repo implements that architecture, ONLINE_DELAY_MUL must be aligned.
+--  Theory / Architectural Alignment
+--  . This package targets the radix-2 MSDF serial-parallel online multiplier
+--    where one operand is received serially and the other is available in
+--    parallel as a constant/vector.
+--  . For this architecture, the multiplier online delay is set to:
+--        ONLINE_DELAY_MUL = 2
+--    which matches the serial-parallel online multiplier literature.
+--  . The online adder delay remains:
+--        ONLINE_DELAY_ADD = 2
 --
---  Interface/Contract Notes (system-level)
---  . Digit set: {-1, 0, +1}; illegal encoding "10"(=-2) must never appear in RTL.
---  . Meta/unknown (U/X/Z) cannot exist in hardware but can appear at time 0 in sim.
---    This package includes meta-safe checks; however, masking illegal digits can
---    hide real design bugs if used beyond reset/settle.
+--  Numeric Conventions
+--  . Signed-digit encoding uses 2-bit signed values:
+--        -1 = "11", 0 = "00", +1 = "01"
+--    The encoding "10" is illegal and must never appear in valid RTL traffic.
+--  . w_fixed_t / v_fixed_t are fixed-point signed residual formats scaled by:
+--        2^W_FRAC_BITS
+--  . w_ext_t / v_ext_t are internal extended-precision formats scaled by:
+--        2^EXT_FRAC_BITS
+--    Conversion helpers preserve the represented real value.
 --
---  Implementation Notes (FPGA/Vivado)
---  . This package includes an unconstrained signed helper:
---      div_pow2_trunc0_any(s : signed; sh : natural) return signed;
---    This is VHDL-2008 style. Ensure the Vivado project is configured for VHDL-2008.
---  . Fixed-point scaling convention:
---    . w_fixed_t / v_fixed_t represent values scaled by 2^W_FRAC_BITS.
---    . w_ext_t / v_ext_t represent values scaled by 2^EXT_FRAC_BITS.
---    Conversions w_to_ext/ext_to_w_trunc0 preserve the real value.
+--  Selector Estimate
+--  . v_hat_t captures the sign/integer region and the top
+--        V_HAT_FRAC_BITS = 2
+--    fractional bits required by the radix-2 SELM decision.
+--  . SELM threshold constants are derived from format parameters so that the
+--    selector mapping is explicit and reviewable.
 --
---  Risk/Review Flags (must be tracked in verification)
---  . ONLINE_DELAY_MUL currently set to 3. If this repo is truly “serial-parallel”
---    per the referenced literature, δ should be 2 and all core timing/contract TBs
---    must be rerun after changing it.
---  . sd_to_integer currently warns and returns 0 for meta/illegal values at any
---    time; this can mask bugs. Prefer strict failure after reset deassertion.
+--  Extended-Precision Support
+--  . The EXT domain is intended for internal E-term, v, and w update
+--    computations in the serial-parallel multiplier datapath.
+--  . Keeping these operations in extended precision reduces systematic loss
+--    caused by repeated divide-by-2^delta and truncation steps.
+--  . Full benefit is achieved only if the multiplier core performs recurrence
+--    updates in the EXT domain and truncates back to w_fixed_t only when needed.
+--
+--  Implementation Notes
+--  . Function div_pow2_trunc0_any(...) uses unconstrained signed arguments and
+--    return values; this requires VHDL-2008 support in Vivado.
+--  . The helper functions include simulation-oriented legality checks for
+--    signed-digit inputs. Review the current meta/illegal handling policy before
+--    sign-off, since warning-and-default behavior can mask bugs if used beyond
+--    reset or startup settling.
+--
+--  Integration Notes
+--  . This package is shared by the serial-parallel multiplier core, MAC/PE
+--    integration, and SOP / FC-layer style datapaths built on the same MSDF
+--    arithmetic conventions.
 -- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
@@ -60,7 +77,7 @@ package msdf_mul_pkg_r2_core is
   constant MSDF_A           : integer := 1;
 
   -- Online delays used in your project
-  constant ONLINE_DELAY_MUL : integer := 3;
+  constant ONLINE_DELAY_MUL : integer := 2;
   constant ONLINE_DELAY_ADD : integer := 2;
 
   --------------------------------------------------------------------

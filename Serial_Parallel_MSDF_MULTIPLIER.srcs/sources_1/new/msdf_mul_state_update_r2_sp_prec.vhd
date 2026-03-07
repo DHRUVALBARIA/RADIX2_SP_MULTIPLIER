@@ -1,47 +1,70 @@
 -- ============================================================================
 --  File        : msdf_mul_state_update_r2_sp_prec.vhd
---  Project     : Radix-2 MSDF Online Multiplier (Extended-Precision Recurrence)
+--  Project     : Radix-2 MSDF Online Serial-Parallel Multiplier
 --  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
 --
 --  Purpose
---  . Implements the core online-multiplier recurrence step in extended precision:
+--  . Implements the core recurrence step of the radix-2 serial-parallel online
+--    multiplier using extended-precision residual arithmetic.
+--  . Realizes the standard V / SELM / M structure:
 --      v[j]      = 2*w[j] + E[j]
---      p_{j+1}   = SELM( v̂[j] )     (selection on truncated estimate)
---      w[j+1]    = v[j] − p_{j+1]
---  . Uses EXT fixed-point (w_ext_t/v_ext_t) to reduce repeated truncation loss
---    compared to base precision recurrence.
+--      p_{j+1}   = SELM( v_hat[j] )
+--      w[j+1]    = v[j] - p_{j+1}
+--  . Uses EXT fixed-point (w_ext_t / v_ext_t) to reduce repeated truncation
+--    loss compared with performing the recurrence only in base precision.
 --
---  Theoretical Reference (uploaded PDFs)
---  . Ercegovac/Lang radix-2 online multiplication algorithm shows:
---      v[j] = 2w[j] + H1*2^{-δ},  p_{j+1}=SELM( v̂[j] ),  w[j+1]=v[j]-p_{j+1}.
---    (Figure 9.13, Digital Arithmetic Ch.9 slides.)
---  . Low_Latency.pdf provides the SELM interval form for radix-2 multipliers and
---    states selection is based on integer bits plus t fractional bits of v̂.
+--  Theory / Architectural Alignment
+--  . In the non-pipelined radix-2 serial-parallel online multiplier, one
+--    operand is received serially and the other is available in parallel as a
+--    constant. The algorithm has two phases:
+--      - initialization: no output digit is generated
+--      - recurrence: one output digit is produced per cycle
+--  . This module implements the residual update and digit-selection step used
+--    during both phases.
+--  . Correct operation assumes ONLINE_DELAY_MUL = 2 in the shared package,
+--    consistent with the radix-2 serial-parallel multiplier literature.
 --
---  Interface/Contract
+--  Functional Contract
 --  Inputs:
---    . W_in_ext  : current residual w[j] in EXT scale (2^EXT_FRAC_BITS)
+--    . W_in_ext  : current residual w[j] in EXT scale
 --    . E_in_ext  : recurrence excitation term E[j] in EXT scale
---    . init_mode : when '1' => initialization behavior (force p=0, w_next=v)
+--    . init_mode : '1' = initialization behavior, '0' = normal recurrence
 --  Outputs:
 --    . W_out_ext : updated residual w[j+1] in EXT scale
---    . V_out_ext : debug visibility of v[j] in EXT scale
---    . v_hat     : debug visibility of v̂[j] used by SELM (TOP_V_BITS)
---    . p_digit   : selected digit p_{j+1} in {−1,0,+1} (forced 0 in init_mode)
+--    . V_out_ext : debug visibility of v[j]
+--    . v_hat     : truncated estimate used by SELM
+--    . p_digit   : selected output digit in {-1,0,+1}
 --
---  Verification/Simulation Policy
---  . Simulation-only asserts check:
---    . overflow in v=2*w+E and w_next=v−p when truncating wide sums
---    . meta/illegal init_mode after time 0
---    . meta/illegal p_raw after time 0 (should not occur if selector is correct)
+--  Behavior
+--  . In initialization mode:
+--      - p_digit is forced to zero
+--      - W_out_ext = v[j]
+--  . In recurrence mode:
+--      - p_digit is taken from the SELM digit selector
+--      - W_out_ext = v[j] - p_digit
 --
---  FPGA Implementation Notes (important for lane arrays / accelerators)
---  . This architecture uses signal v_hat_s feeding a combinational digit-select
---    entity and re-enters the same combinational process via p_raw. This settles
---    in delta cycles in simulation; TBs must sample after delta-settle.
---  . Legality/meta gating (is_valid_sd_digit) is synthesizable unless isolated;
---    for multi-lane arrays it should be excluded from synthesis if upstream
---    guarantees legal digits.
+--  Simulation / Verification Policy
+--  . Simulation-only assertions check:
+--      - overflow when truncating extended-width intermediate sums
+--      - meta value on init_mode after time 0
+--      - illegal/meta p_raw after time 0
+--  . These assertions are removed in synthesis; therefore, correct hardware
+--    operation relies on bounded residual behavior and sufficient EXT width.
+--
+--  FPGA Implementation Notes
+--  . The selector is driven through v_hat_s and returns p_raw back into the
+--    same combinational recurrence path. This is functionally valid but settles
+--    through delta cycles in simulation.
+--  . Testbenches should sample only after combinational settle.
+--  . For large replicated arrays, legality/meta checks should eventually be
+--    excluded from synthesized datapaths to avoid unnecessary LUT overhead.
+--
+--  Integration Note
+--  . This block is intended to sit between the constant-term generator and the
+--    sequential state/output-control wrapper of the serial-parallel multiplier.
+--  . If later hardware hardening is required, consider restructuring the
+--    combinational topology or registering intermediate signals for cleaner
+--    timing and debug behavior.
 -- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;

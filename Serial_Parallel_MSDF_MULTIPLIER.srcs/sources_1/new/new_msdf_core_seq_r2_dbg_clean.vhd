@@ -1,46 +1,70 @@
 -- ============================================================================
 --  File        : new_msdf_core_seq_r2_dbg_clean.vhd
---  Project     : Radix-2 MSDF Online Multiplier (Serial-Parallel Const-Operand)
+--  Project     : Radix-2 MSDF Online Serial-Parallel Multiplier
 --  Target      : Xilinx Zynq-7020 (PYNQ-Z2) / Vivado
 --
 --  Purpose
---  . Top-level sequential MSDF online multiplier core for the serial-parallel
---    setting:
---      . x_digit_in  : serial MSDF signed-digit stream (activation)
---      . y_vector_in : parallel constant fixed-point operand (weight)
---  . Implements the standard online-multiplier recurrence in extended precision:
---      v[j]      = 2*w[j] + E[j]
---      p_{j+1}   = SELM( v̂[j] )          (selection on truncated estimate)
---      w[j+1]    = v[j] − p_{j+1]
---    where E[j] is generated from the current input digit and constant operand:
---      E[j] = (x_digit_in * y_vector_in) * 2^(−DELTA)
+--  . Top-level sequential core for radix-2 MSDF serial-parallel online
+--    multiplication.
+--  . Operand roles:
+--      - x_digit_in  : serial MSDF signed-digit input stream
+--      - y_vector_in : parallel constant fixed-point operand
+--  . Internally combines:
+--      - serial-parallel E-term generation
+--      - extended-precision recurrence update
+--      - sequential state and output-valid control
 --
---  Theoretical Reference (uploaded PDFs)
---  . Ercegovac/Lang (Ch.9) shows the radix-2 online multiplication structure:
---      v = 2w + E, p = SELM(v̂), w_next = v − p, with an online delay δ.
---  . Low_Latency.pdf describes the serial-digit × parallel-constant term and
---    provides SELM interval behavior for radix-2 selection based on truncated v̂.
+--  Theory / Architectural Alignment
+--  . This core implements the standard online-multiplier recurrence in the
+--    serial-parallel setting:
+--        v[j]      = 2*w[j] + E[j]
+--        p_{j+1}   = SELM( v_hat[j] )
+--        w[j+1]    = v[j] - p_{j+1}
+--    where:
+--        E[j] = (x_digit_in * y_vector_in) * 2^(-DELTA)
+--  . ONLINE_DELAY_MUL is expected to be DELTA = 2, consistent with the radix-2
+--    non-pipelined serial-parallel online multiplier literature.
 --
---  Interface/Timing Contract
---  . Step acceptance occurs only when (ce='1' and in_valid='1') on a rising edge.
---  . State (w) updates only on accepted steps.
---  . Online delay:
---      . For the first DELTA_C accepted steps, init_mode='1' and output digits
---        are suppressed (out_valid='0', p_digit_out forced to 0).
---      . After init_mode deasserts, each accepted step produces exactly one
---        output digit pulse (out_valid='1' for one cycle) with p_digit_out=p_raw.
---  . This core provides pulse-valid output (not ready/valid hold semantics).
+--  Step / Timing Contract
+--  . A computation step is accepted only when:
+--        ce = '1' and in_valid = '1'
+--  . State updates occur only on accepted steps.
+--  . During the first DELTA accepted steps:
+--        - init_mode = '1'
+--        - p_digit_out is forced to 0
+--        - out_valid = '0'
+--  . After initialization:
+--        - each accepted step produces exactly one output digit pulse
+--        - out_valid = '1' for one clock cycle
+--        - p_digit_out carries the selected online product digit
+--  . This core uses pulse-valid semantics, not ready/valid hold semantics.
+--
+--  Stream Completion / Flush Behavior
+--  . To obtain the remaining product digits after the final meaningful input
+--    digit, the environment must continue supplying accepted steps with
+--    x_digit_in = 0 as needed.
+--  . This core does not contain an internal flush controller; stream completion
+--    is managed by the surrounding wrapper or testbench.
 --
 --  Numeric Representation
---  . Internal recurrence is computed in EXT precision (w_ext_t/v_ext_t) to reduce
---    repeated truncation loss. Selection uses v_hat extracted from EXT v.
---  . Debug taps expose truncated base-precision views via ext_to_w_trunc0.
+--  . The recurrence is carried out in extended precision (w_ext_t / v_ext_t) to
+--    reduce repeated truncation loss.
+--  . Digit selection uses v_hat extracted from the EXT-domain recurrence state.
+--  . Debug outputs expose truncated base-precision views for observability.
 --
 --  FPGA Implementation Notes
---  . Combinational EXT add/sub/shift and digit-selection compares dominate area
---    and timing; for lane arrays consider pipelining or time-multiplexing.
---  . Name reuse with a series-series core can cause build ambiguity; for A/B
---    comparisons use distinct entity/package names per architecture.
+--  . The dominant combinational cost is in the EXT add/sub path and selector
+--    comparisons, not in the sequential wrapper.
+--  . For replicated MAC / SOP / FC-lane arrays, timing closure may require
+--    pipelining or time-multiplexing at a higher level.
+--  . This entity has no in_ready signal; external wrappers must control CE and
+--    valid timing so that no digits are missed or duplicated.
+--
+--  Debug / Verification Notes
+--  . Debug taps are truncated observability aids and should not be treated as
+--    proof of exact selector-boundary behavior.
+--  . Exact digit-selection behavior is determined by the EXT-domain recurrence
+--    state and v_hat used inside the selector path.
 -- ============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
